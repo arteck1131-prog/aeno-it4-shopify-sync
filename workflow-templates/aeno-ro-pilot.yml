@@ -1,0 +1,91 @@
+name: AENO RO IT4 one-SKU pilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      sku:
+        description: "Exactly one approved RO SKU"
+        required: true
+        type: string
+      expected_current_price:
+        description: "Current base price, for example 399.99"
+        required: true
+        type: string
+      expected_feed_price:
+        description: "Expected XML RETAIL_PRICE"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aeno-ro-it4-sync
+  cancel-in-progress: false
+
+jobs:
+  inventory:
+    environment: aeno-ro-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SHOPIFY_CLIENT_ID: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_ID }}
+      SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_SECRET }}
+      IT4_RO_STOCK_FEED_URL: ${{ secrets.AENO_RO_IT4_STOCK_FEED_URL }}
+      PILOT_SKU: ${{ inputs.sku }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test && npm run check:ro
+      - name: Update stock for exactly one RO SKU
+        run: >-
+          node stores/ro/scripts/it4-aeno-ro-inventory-sync.mjs
+          --execute true --sku "$PILOT_SKU"
+          --confirm AENO_RO_INVENTORY_PILOT
+          --out-dir data/github-inventory-pilot
+      - name: Preserve RO inventory pilot evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aeno-ro-inventory-pilot-${{ github.run_id }}
+          path: stores/ro/data/github-inventory-pilot/
+          if-no-files-found: warn
+          retention-days: 30
+
+  retail:
+    needs: inventory
+    if: ${{ always() }}
+    environment: aeno-ro-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SHOPIFY_CLIENT_ID: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_ID }}
+      SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_SECRET }}
+      IT4_RO_RETAIL_FEED_URL: ${{ secrets.AENO_RO_IT4_RETAIL_FEED_URL }}
+      PILOT_SKU: ${{ inputs.sku }}
+      EXPECT_CURRENT: ${{ inputs.expected_current_price }}
+      EXPECT_TARGET: ${{ inputs.expected_feed_price }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Update base and Romania-market price for exactly one RO SKU
+        shell: bash
+        run: >-
+          node stores/ro/scripts/it4-aeno-ro-retail-input.mjs |
+          node stores/ro/scripts/it4-aeno-ro-inventory-sync.mjs
+          --retail-mode Pilot --sku "$PILOT_SKU"
+          --expect-current "$EXPECT_CURRENT" --expect-target "$EXPECT_TARGET"
+          --confirm AENO_RO_XML_RETAIL
+          --out-dir data/github-retail-pilot
+      - name: Preserve RO retail pilot evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aeno-ro-retail-pilot-${{ github.run_id }}
+          path: stores/ro/data/github-retail-pilot/
+          if-no-files-found: warn
+          retention-days: 30

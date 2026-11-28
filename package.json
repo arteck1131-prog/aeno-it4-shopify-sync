@@ -1,0 +1,15 @@
+{
+  "name": "aeno-it4-github-sync",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test stores/ua/scripts/*.test.mjs stores/ro/scripts/*.test.mjs",
+    "check:ua": "node --check stores/ua/scripts/it4-aeno-ua-sync.mjs && node --check stores/ua/scripts/it4-aeno-ua-feed.mjs && node --check stores/ua/scripts/it4-aeno-ua-plan.mjs",
+    "check:ro": "node --check stores/ro/scripts/it4-aeno-ro-inventory-sync.mjs && node --check stores/ro/scripts/it4-aeno-ro-retail-input.mjs && node --check stores/ro/scripts/it4-aeno-ro-retail.mjs && node --check stores/ro/scripts/it4-aeno-ro-market-prices.mjs",
+    "check": "npm run check:ua && npm run check:ro"
+  }
+}

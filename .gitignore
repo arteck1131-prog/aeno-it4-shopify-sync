@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+*.log
+*.local
+*.secret
+*.secrets.*
+data/
+stores/*/data/
+node_modules/
+coverage/
+.DS_Store
+Thumbs.db
+*.zip
+**/.execute.lock
+**/snapshot.json
+**/*-receipts.jsonl

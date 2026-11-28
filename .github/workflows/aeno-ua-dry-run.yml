@@ -1,0 +1,49 @@
+name: AENO UA IT4 dry-run
+
+on:
+  workflow_dispatch:
+    inputs:
+      allow_large_price_skus:
+        description: "Approved SKUs allowed to exceed the 25% price-change guard (comma-separated)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aeno-ua-it4-sync
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    environment: aeno-ua-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SHOPIFY_CLIENT_ID: ${{ secrets.AENO_UA_SHOPIFY_CLIENT_ID }}
+      SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_UA_SHOPIFY_CLIENT_SECRET }}
+      AENO_UA_EXPECTED_CLIENT_ID: ${{ vars.AENO_UA_EXPECTED_CLIENT_ID }}
+      IT4_UA_FEED_URL: ${{ secrets.AENO_UA_IT4_FEED_URL }}
+      ALLOW_LARGE_PRICE_SKUS: ${{ inputs.allow_large_price_skus }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Unit and syntax tests
+        run: npm test && npm run check
+      - name: Compare UA prices and stock without writes
+        run: >-
+          node stores/ua/scripts/it4-aeno-ua-sync.mjs
+          --mode dry-run
+          --allow-large-price-skus "$ALLOW_LARGE_PRICE_SKUS"
+          --out-dir data/ua
+      - name: Save sanitized UA reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aeno-ua-dry-run-${{ github.run_id }}
+          path: stores/ua/data/ua/
+          if-no-files-found: warn
+          retention-days: 14

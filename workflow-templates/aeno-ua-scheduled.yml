@@ -1,0 +1,44 @@
+name: AENO UA IT4 scheduled writer
+
+on:
+  schedule:
+    - cron: "25 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aeno-ua-it4-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: ${{ vars.AENO_UA_CLOUD_WRITER_ENABLED == 'true' }}
+    environment: aeno-ua-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SHOPIFY_CLIENT_ID: ${{ secrets.AENO_UA_SHOPIFY_CLIENT_ID }}
+      SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_UA_SHOPIFY_CLIENT_SECRET }}
+      AENO_UA_EXPECTED_CLIENT_ID: ${{ vars.AENO_UA_EXPECTED_CLIENT_ID }}
+      IT4_UA_FEED_URL: ${{ secrets.AENO_UA_IT4_FEED_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test && npm run check:ua
+      - name: Synchronize UA prices and stock
+        run: >-
+          node stores/ua/scripts/it4-aeno-ua-sync.mjs
+          --mode full --execute true --confirm AENO_UA_FULL
+          --out-dir data/ua
+      - name: Preserve UA run evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aeno-ua-sync-${{ github.run_id }}
+          path: stores/ua/data/ua/
+          if-no-files-found: warn
+          retention-days: 30

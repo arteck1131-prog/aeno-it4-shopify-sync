@@ -1,0 +1,49 @@
+name: AENO UA IT4 one-SKU pilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      sku:
+        description: "Exactly one approved UA SKU"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aeno-ua-it4-sync
+  cancel-in-progress: false
+
+jobs:
+  pilot:
+    environment: aeno-ua-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SHOPIFY_CLIENT_ID: ${{ secrets.AENO_UA_SHOPIFY_CLIENT_ID }}
+      SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_UA_SHOPIFY_CLIENT_SECRET }}
+      AENO_UA_EXPECTED_CLIENT_ID: ${{ vars.AENO_UA_EXPECTED_CLIENT_ID }}
+      IT4_UA_FEED_URL: ${{ secrets.AENO_UA_IT4_FEED_URL }}
+      PILOT_SKU: ${{ inputs.sku }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test && npm run check:ua
+      - name: Update exactly one UA SKU
+        run: >-
+          node stores/ua/scripts/it4-aeno-ua-sync.mjs
+          --mode pilot --skus "$PILOT_SKU"
+          --allow-large-price-skus "$PILOT_SKU"
+          --execute true --confirm AENO_UA_PILOT
+          --out-dir data/ua
+      - name: Preserve UA pilot evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aeno-ua-pilot-${{ github.run_id }}
+          path: stores/ua/data/ua/
+          if-no-files-found: warn
+          retention-days: 30

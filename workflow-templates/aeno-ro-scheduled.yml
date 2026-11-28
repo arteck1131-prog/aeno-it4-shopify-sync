@@ -1,0 +1,74 @@
+name: AENO RO IT4 scheduled writer
+
+on:
+  schedule:
+    - cron: "35 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aeno-ro-it4-sync
+  cancel-in-progress: false
+
+jobs:
+  inventory:
+    if: ${{ vars.AENO_RO_CLOUD_WRITER_ENABLED == 'true' }}
+    environment: aeno-ro-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SHOPIFY_CLIENT_ID: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_ID }}
+      SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_SECRET }}
+      IT4_RO_STOCK_FEED_URL: ${{ secrets.AENO_RO_IT4_STOCK_FEED_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test && npm run check:ro
+      - name: Synchronize RO stock
+        run: >-
+          node stores/ro/scripts/it4-aeno-ro-inventory-sync.mjs
+          --execute true --confirm AENO_RO_INVENTORY_ONLY
+          --out-dir data/github-inventory
+      - name: Preserve RO inventory evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aeno-ro-inventory-${{ github.run_id }}
+          path: stores/ro/data/github-inventory/
+          if-no-files-found: warn
+          retention-days: 30
+
+  retail:
+    needs: inventory
+    if: ${{ always() && vars.AENO_RO_CLOUD_WRITER_ENABLED == 'true' }}
+    environment: aeno-ro-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SHOPIFY_CLIENT_ID: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_ID }}
+      SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_SECRET }}
+      IT4_RO_RETAIL_FEED_URL: ${{ secrets.AENO_RO_IT4_RETAIL_FEED_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Synchronize RO prices independently of stock result
+        shell: bash
+        run: >-
+          node stores/ro/scripts/it4-aeno-ro-retail-input.mjs |
+          node stores/ro/scripts/it4-aeno-ro-inventory-sync.mjs
+          --retail-mode Scheduled --confirm AENO_RO_XML_RETAIL
+          --out-dir data/github-retail
+      - name: Preserve RO retail evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aeno-ro-retail-${{ github.run_id }}
+          path: stores/ro/data/github-retail/
+          if-no-files-found: warn
+          retention-days: 30

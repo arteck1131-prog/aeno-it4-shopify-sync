@@ -1,0 +1,77 @@
+name: AENO RO IT4 dry-run
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aeno-ro-it4-sync
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test && npm run check
+
+  inventory:
+    needs: tests
+    environment: aeno-ro-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SHOPIFY_CLIENT_ID: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_ID }}
+      SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_SECRET }}
+      IT4_RO_STOCK_FEED_URL: ${{ secrets.AENO_RO_IT4_STOCK_FEED_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Compare RO stock without writes
+        run: node stores/ro/scripts/it4-aeno-ro-inventory-sync.mjs --out-dir data/github-inventory
+      - name: Save sanitized RO inventory report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aeno-ro-inventory-dry-run-${{ github.run_id }}
+          path: stores/ro/data/github-inventory/
+          if-no-files-found: warn
+          retention-days: 14
+
+  retail:
+    needs: tests
+    environment: aeno-ro-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SHOPIFY_CLIENT_ID: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_ID }}
+      SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_SECRET }}
+      IT4_RO_RETAIL_FEED_URL: ${{ secrets.AENO_RO_IT4_RETAIL_FEED_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Compare RO base and Romania-market prices without writes
+        shell: bash
+        run: >-
+          node stores/ro/scripts/it4-aeno-ro-retail-input.mjs |
+          node stores/ro/scripts/it4-aeno-ro-inventory-sync.mjs
+          --retail-mode Preview
+          --out-dir data/github-retail
+      - name: Save sanitized RO retail report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aeno-ro-retail-dry-run-${{ github.run_id }}
+          path: stores/ro/data/github-retail/
+          if-no-files-found: warn
+          retention-days: 14

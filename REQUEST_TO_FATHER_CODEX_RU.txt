@@ -1,0 +1,21 @@
+Подготовь безопасный архив исходников действующего AENO UA синхронизатора для построчной сверки с GitHub Actions версией.
+
+Включить только:
+1) scripts/it4-aeno-ua-inventory-sync.mjs
+2) scripts/it4-aeno-ua-inventory-sync.ps1
+3) scripts/run-it4-aeno-ua-inventory-scheduled.ps1
+4) scripts/it4-aeno-ua-price-plan.mjs
+5) scripts/it4-aeno-ua-price-plan.test.mjs
+6) package.json или текстовое подтверждение отсутствия внешних npm-зависимостей
+7) экспорт задачи AENO UA IT4 Sync из Windows Scheduler
+8) свежие обезличенные dry-run summary/CSV и список исключений
+9) SHA256SUMS.txt для всех файлов архива
+
+Обязательно удалить/заменить перед упаковкой:
+- Shopify access token и client secret;
+- полный IT4 URL с USERNAME/PASSWORD;
+- расшифрованные DPAPI-значения и сами секретные blobs;
+- cookies и данные браузерной сессии;
+- строки журналов, содержащие авторизованный URL.
+
+Ничего не менять в магазине и расписании. Архив нужен только для read-only source parity review.
