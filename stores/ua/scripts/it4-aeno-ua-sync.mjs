@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fetchUaFeed } from "./it4-aeno-ua-feed.mjs";
-import { assertUaCoverage, buildUaPlan, money, normalizeSku } from "./it4-aeno-ua-plan.mjs";
+import { assertUaCoverage, buildUaPlan, hasManualPromoTag, money, normalizeSku } from "./it4-aeno-ua-plan.mjs";
 import { retryTransient, transientHttpError } from "./aeno-ua-retry.mjs";
 
 const scriptPath = fileURLToPath(import.meta.url);
@@ -34,7 +34,7 @@ query AenoUaVariants($cursor: String, $locationId: ID!) {
           nodes { location { id } quantities(names: ["available", "on_hand", "committed"]) { name quantity } }
         }
       }
-      product { id title handle status vendor }
+      product { id title handle status vendor tags }
     }
   }
 }`;
@@ -44,7 +44,7 @@ query AenoUaVariant($id: ID!, $locationId: ID!) {
   productVariant(id: $id) {
     id sku price compareAtPrice barcode weight weightUnit
     inventoryItem { id tracked inventoryLevel(locationId: $locationId) { quantities(names: ["available"]) { name quantity } } }
-    product { id title handle status vendor }
+    product { id title handle status vendor tags }
   }
 }`;
 
@@ -136,6 +136,34 @@ async function graphql(options, query, variables) {
   if (!response.ok) throw new Error(`UA-Shopify-HTTP-${response.status}`);
   if (body?.errors?.length) throw new Error(`UA-Shopify-GraphQL:${JSON.stringify(body.errors).slice(0, 1000)}`);
   return body.data;
+}
+
+async function discountGuard(options) {
+  let cursor = null;
+  do {
+    const data = await graphql(options, `#graphql
+      query AenoUaActiveDiscounts($cursor: String) {
+        discountNodes(first: 50, after: $cursor, query: "status:active") {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            discount {
+              __typename
+              ... on DiscountCodeBasic { customerGets { items { __typename } } }
+            }
+          }
+        }
+      }`, { cursor });
+    const page = data?.discountNodes;
+    if (!page?.nodes || (page.pageInfo.hasNextPage && (!page.pageInfo.endCursor || page.pageInfo.endCursor === cursor))) {
+      throw new Error("invalid-UA-discount-pagination");
+    }
+    if (page.nodes.some((node) => node.discount?.__typename !== "DiscountCodeBasic" ||
+        node.discount.customerGets?.items?.__typename !== "AllDiscountItems")) {
+      return "review-active-targeted-or-automatic-discount";
+    }
+    cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+  } while (cursor);
+  return null;
 }
 
 function available(variant) {
@@ -244,7 +272,9 @@ async function acquireLock(outDir) {
 async function setPrice(options, row, target) {
   const current = await readOne(options, row.variantId);
   if (current.sku !== row.sku || current.product.id !== row.productId || current.price !== row.price.current ||
-      current.compareAtPrice !== row.price.compareAt) throw new Error("UA-price-changed-before-write");
+      current.compareAtPrice !== row.price.compareAt || hasManualPromoTag(current.product.tags)) {
+    throw new Error("UA-price-changed-before-write-or-protected");
+  }
   const result = (await graphql(options, priceMutation, {
     productId: row.productId,
     variants: [{ id: row.variantId, price: target }],
@@ -301,7 +331,7 @@ async function writePlan(outDir, plan, summary) {
   ]);
 }
 
-function summarize(mode, feed, catalog, plan) {
+function summarize(mode, feed, catalog, plan, priceGate = null) {
   const count = (scope, status) => plan.rows.filter((row) => row[scope].status === status).length;
   return {
     generatedAt: new Date().toISOString(),
@@ -316,11 +346,13 @@ function summarize(mode, feed, catalog, plan) {
     matched: plan.rows.length,
     missingInShopify: plan.missingInShopify.length,
     extraInShopify: plan.extraInShopify.length,
-    prices: { update: count("price", "update"), equal: count("price", "equal"), protected: count("price", "protected"), guarded: count("price", "guarded"), skipped: count("price", "skip") },
+    prices: { update: count("price", "update"), equal: count("price", "equal"), protected: count("price", "protected"), held: count("price", "held"), guarded: count("price", "guarded"), skipped: count("price", "skip") },
     inventory: { update: count("inventory", "update"), equal: count("inventory", "equal"), skipped: count("inventory", "skip"), errors: count("inventory", "error") },
     writtenPrices: 0,
     writtenInventory: 0,
     errors: 0,
+    priceGate,
+    bulkPriceHold: Boolean(priceGate),
     verification: mode === "dry-run" ? "preflight-pass" : "pending",
   };
 }
@@ -382,7 +414,7 @@ async function executePlan(options, mode, feed, catalog, plan, summary, outDir) 
       summary.errors += 1;
     }
   }
-  summary.status = summary.errors ? "PARTIAL" : "PASS";
+  summary.status = summary.errors ? "PARTIAL" : summary.bulkPriceHold ? "PRICES_HELD" : "PASS";
   summary.verification = summary.errors ? "FAIL" : "PASS";
   summary.runDir = runDir;
   await writePlan(runDir, plan, summary);
@@ -468,12 +500,26 @@ async function main() {
       plan = { ...plan, rows: plan.rows.filter((row) => selectedSkus.has(row.sku)) };
       if (plan.rows.length !== selectedSkus.size) throw new Error("UA-pilot-SKU-not-matched-exactly");
     }
-    const summary = summarize(mode, feed, catalog, plan);
+    let priceGate = null;
+    try {
+      priceGate = await discountGuard(options);
+    } catch {
+      priceGate = "discount-check-unavailable";
+    }
+    const gatedRows = plan.rows.filter((row) => row.price.status === "update");
+    if (mode === "pilot" && priceGate && gatedRows.length) throw new Error(`UA-pilot-price-gate:${priceGate}`);
+    if (priceGate) {
+      for (const row of gatedRows) {
+        row.price.status = "held";
+        row.price.reason = priceGate;
+      }
+    }
+    const summary = summarize(mode, feed, catalog, plan, priceGate);
     await writePlan(outDir, plan, summary);
     if (execute) await executePlan(options, mode, feed, catalog, plan, summary, outDir);
     await writePlan(outDir, plan, summary);
     console.log(JSON.stringify(summary));
-    if (summary.errors) process.exitCode = 2;
+    if (summary.errors || summary.status === "PRICES_HELD") process.exitCode = 2;
   } catch (error) {
     const failure = { generatedAt: new Date().toISOString(), status: "FAIL", mode, store: expected.shop, error: sanitizeError(error) };
     await mkdir(outDir, { recursive: true }).catch(() => {});
@@ -491,4 +537,4 @@ if (process.argv[1] && path.resolve(process.argv[1]) === scriptPath) {
   });
 }
 
-export { acquireLock, assertCatalogPreserved, expected, parseArgs, protectedShape, sanitizeError };
+export { acquireLock, assertCatalogPreserved, discountGuard, expected, parseArgs, protectedShape, sanitizeError };

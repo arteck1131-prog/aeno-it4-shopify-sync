@@ -1,10 +1,18 @@
-function money(value) {
-  const number = Number(value);
-  return Number.isFinite(number) ? number.toFixed(2) : null;
+function money(value, allowZero = true) {
+  const match = /^(\d{1,12})(?:\.(\d+))?$/.exec(String(value ?? "").trim());
+  if (!match) return null;
+  const fraction = match[2] || "";
+  const cents = Number(match[1]) * 100 + Number(fraction.slice(0, 2).padEnd(2, "0")) + Number((fraction[2] || "0") >= "5");
+  if (!Number.isSafeInteger(cents) || (cents === 0 && !allowZero)) return null;
+  return (cents / 100).toFixed(2);
 }
 
 function normalizeSku(value) {
-  return String(value || "").trim().toUpperCase();
+  return String(value || "").trim();
+}
+
+function hasManualPromoTag(tags) {
+  return Array.isArray(tags) && tags.some((tag) => /^(sale|promo|promotion|manual[-_ ]price|акція|розпродаж)(?:$|[:_-])/iu.test(String(tag || "").trim()));
 }
 
 function planPrice(feed, variant, allowLargePriceSkus, largePriceThreshold) {
@@ -15,6 +23,9 @@ function planPrice(feed, variant, allowLargePriceSkus, largePriceThreshold) {
   if (!current || !target) return { status: "skip", reason: "invalid-price", current, target, compareAt };
   if (compareAt !== null) {
     return { status: "protected", reason: Number(compareAt) > Number(current) ? "active-promo" : "compare-at-present", current, target, compareAt };
+  }
+  if (hasManualPromoTag(variant.product?.tags)) {
+    return { status: "protected", reason: "promo-or-manual-tag", current, target, compareAt };
   }
   if (current === target) return { status: "equal", reason: null, current, target, compareAt };
   const deltaRatio = Math.abs(Number(target) - Number(current)) / Number(current);
@@ -83,4 +94,4 @@ function assertUaCoverage(plan, feedCount) {
   }
 }
 
-export { assertUaCoverage, buildUaPlan, money, normalizeSku };
+export { assertUaCoverage, buildUaPlan, hasManualPromoTag, money, normalizeSku };

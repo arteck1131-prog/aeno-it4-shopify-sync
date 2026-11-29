@@ -55,7 +55,7 @@ function parseUaXml(xml) {
   const seen = new Set();
   for (const block of blocks) {
     if (tagValue(block, "VENDOR_NAME").toUpperCase() !== "AENO") continue;
-    const sku = tagValue(block, "WIC").toUpperCase();
+    const sku = tagValue(block, "WIC");
     if (!sku || seen.has(sku)) throw new Error(`missing-or-duplicate-UA-feed-sku:${sku || "empty"}`);
     seen.add(sku);
     const currency = tagValue(block, "CURRENCY_CODE").toUpperCase();

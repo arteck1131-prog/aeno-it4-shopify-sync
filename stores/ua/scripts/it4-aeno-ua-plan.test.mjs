@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assertUaCoverage, buildUaPlan } from "./it4-aeno-ua-plan.mjs";
+import { assertUaCoverage, buildUaPlan, money, normalizeSku } from "./it4-aeno-ua-plan.mjs";
 
 const feed = (sku, values = {}) => ({ sku, currency: "UAH", price: "100.00", stock: 5, priceError: null, stockError: null, ...values });
 const variant = (sku, values = {}) => ({
@@ -11,7 +11,7 @@ const variant = (sku, values = {}) => ({
   inventoryItemId: `inventory-${sku}`,
   tracked: true,
   available: 4,
-  product: { id: `product-${sku}`, title: sku, handle: sku.toLowerCase(), status: "ACTIVE", vendor: "AENO" },
+  product: { id: `product-${sku}`, title: sku, handle: sku.toLowerCase(), status: "ACTIVE", vendor: "AENO", tags: [] },
   ...values,
 });
 
@@ -26,6 +26,20 @@ test("UA active promotion protects price but not stock", () => {
   assert.equal(plan.rows[0].price.status, "protected");
   assert.equal(plan.rows[0].price.reason, "active-promo");
   assert.equal(plan.rows[0].inventory.status, "update");
+});
+
+test("UA manual promotion tag protects price but not stock", () => {
+  const plan = buildUaPlan([feed("A")], [variant("A", { product: { ...variant("A").product, tags: ["promo"] } })]);
+  assert.equal(plan.rows[0].price.status, "protected");
+  assert.equal(plan.rows[0].price.reason, "promo-or-manual-tag");
+  assert.equal(plan.rows[0].inventory.status, "update");
+});
+
+test("UA money and SKU normalization match the active local rules", () => {
+  assert.equal(money("1.005"), "1.01");
+  assert.equal(money("1e3"), null);
+  assert.equal(money("-1"), null);
+  assert.equal(normalizeSku(" aBc "), "aBc");
 });
 
 test("UA large price changes require an explicit allowlist", () => {

@@ -26,6 +26,11 @@ test("UA parser preserves valid price and stock", () => {
   assert.deepEqual(parsed[0], { sku: "SKU000", currency: "UAH", price: "1699.00", stock: 31, priceError: null, stockError: null });
 });
 
+test("UA parser preserves WIC case for exact local parity", () => {
+  const parsed = parseUaXml(xml(hundred({ sku: "aBc" })));
+  assert.equal(parsed[0].sku, "aBc");
+});
+
 test("UA invalid price or stock is isolated to its SKU", () => {
   const invalidPrice = parseUaXml(xml(hundred({ price: "0" })))[0];
   assert.equal(invalidPrice.price, null);
