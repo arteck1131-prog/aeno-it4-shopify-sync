@@ -15,31 +15,37 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
       - run: npm test && npm run check
 
   inventory:
     needs: tests
+    # The reports include per-SKU inventory; never generate them on a public repository.
+    if: ${{ github.event.repository.private == true && github.ref == 'refs/heads/main' }}
     environment: aeno-ro-production
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    env:
-      SHOPIFY_CLIENT_ID: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_ID }}
-      SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_SECRET }}
-      IT4_RO_STOCK_FEED_URL: ${{ secrets.AENO_RO_IT4_STOCK_FEED_URL }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
       - name: Compare RO stock without writes
+        env:
+          SHOPIFY_CLIENT_ID: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_SECRET }}
+          IT4_RO_STOCK_FEED_URL: ${{ secrets.AENO_RO_IT4_STOCK_FEED_URL }}
         run: node stores/ro/scripts/it4-aeno-ro-inventory-sync.mjs --out-dir data/github-inventory
       - name: Save sanitized RO inventory report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: aeno-ro-inventory-dry-run-${{ github.run_id }}
           path: stores/ro/data/github-inventory/
@@ -48,19 +54,22 @@ jobs:
 
   retail:
     needs: tests
+    if: ${{ github.event.repository.private == true && github.ref == 'refs/heads/main' }}
     environment: aeno-ro-production
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    env:
-      SHOPIFY_CLIENT_ID: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_ID }}
-      SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_SECRET }}
-      IT4_RO_RETAIL_FEED_URL: ${{ secrets.AENO_RO_IT4_RETAIL_FEED_URL }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
       - name: Compare RO base and Romania-market prices without writes
+        env:
+          SHOPIFY_CLIENT_ID: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_RO_SHOPIFY_CLIENT_SECRET }}
+          IT4_RO_RETAIL_FEED_URL: ${{ secrets.AENO_RO_IT4_RETAIL_FEED_URL }}
         shell: bash
         run: >-
           node stores/ro/scripts/it4-aeno-ro-retail-input.mjs |
@@ -69,7 +78,7 @@ jobs:
           --out-dir data/github-retail
       - name: Save sanitized RO retail report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: aeno-ro-retail-dry-run-${{ github.run_id }}
           path: stores/ro/data/github-retail/

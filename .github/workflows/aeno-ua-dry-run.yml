@@ -16,24 +16,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify:
-    environment: aeno-ua-production
+  tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      SHOPIFY_CLIENT_ID: ${{ secrets.AENO_UA_SHOPIFY_CLIENT_ID }}
-      SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_UA_SHOPIFY_CLIENT_SECRET }}
-      AENO_UA_EXPECTED_CLIENT_ID: ${{ vars.AENO_UA_EXPECTED_CLIENT_ID }}
-      IT4_UA_FEED_URL: ${{ secrets.AENO_UA_IT4_FEED_URL }}
-      ALLOW_LARGE_PRICE_SKUS: ${{ inputs.allow_large_price_skus }}
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
       - name: Unit and syntax tests
         run: npm test && npm run check
+
+  verify:
+    needs: tests
+    # The reports include per-SKU pricing and inventory; never generate them on a public repository.
+    if: ${{ github.event.repository.private == true && github.ref == 'refs/heads/main' }}
+    environment: aeno-ua-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
       - name: Compare UA prices and stock without writes
+        env:
+          SHOPIFY_CLIENT_ID: ${{ secrets.AENO_UA_SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.AENO_UA_SHOPIFY_CLIENT_SECRET }}
+          AENO_UA_EXPECTED_CLIENT_ID: ${{ vars.AENO_UA_EXPECTED_CLIENT_ID }}
+          IT4_UA_FEED_URL: ${{ secrets.AENO_UA_IT4_FEED_URL }}
+          ALLOW_LARGE_PRICE_SKUS: ${{ inputs.allow_large_price_skus }}
         run: >-
           node stores/ua/scripts/it4-aeno-ua-sync.mjs
           --mode dry-run
@@ -41,7 +57,7 @@ jobs:
           --out-dir data/ua
       - name: Save sanitized UA reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: aeno-ua-dry-run-${{ github.run_id }}
           path: stores/ua/data/ua/
