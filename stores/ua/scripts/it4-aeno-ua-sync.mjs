@@ -25,9 +25,10 @@ query AenoUaVariants($cursor: String, $locationId: ID!) {
   productVariants(first: 100, after: $cursor, query: "vendor:AENO") {
     pageInfo { hasNextPage endCursor }
     nodes {
-      id sku price compareAtPrice barcode weight weightUnit
+      id sku price compareAtPrice barcode
       inventoryItem {
         id tracked
+        measurement { weight { value unit } }
         inventoryLevel(locationId: $locationId) { quantities(names: ["available"]) { name quantity } }
         inventoryLevels(first: 20) {
           pageInfo { hasNextPage }
@@ -42,8 +43,12 @@ query AenoUaVariants($cursor: String, $locationId: ID!) {
 const oneVariantQuery = `#graphql
 query AenoUaVariant($id: ID!, $locationId: ID!) {
   productVariant(id: $id) {
-    id sku price compareAtPrice barcode weight weightUnit
-    inventoryItem { id tracked inventoryLevel(locationId: $locationId) { quantities(names: ["available"]) { name quantity } } }
+    id sku price compareAtPrice barcode
+    inventoryItem {
+      id tracked
+      measurement { weight { value unit } }
+      inventoryLevel(locationId: $locationId) { quantities(names: ["available"]) { name quantity } }
+    }
     product { id title handle status vendor tags }
   }
 }`;
@@ -177,8 +182,8 @@ function normalizeVariant(variant) {
     price: money(variant.price),
     compareAtPrice: variant.compareAtPrice == null ? null : money(variant.compareAtPrice),
     barcode: variant.barcode,
-    weight: variant.weight,
-    weightUnit: variant.weightUnit,
+    weight: variant.inventoryItem?.measurement?.weight?.value ?? null,
+    weightUnit: variant.inventoryItem?.measurement?.weight?.unit ?? null,
     inventoryItemId: variant.inventoryItem?.id,
     tracked: Boolean(variant.inventoryItem?.tracked),
     available: available(variant),
